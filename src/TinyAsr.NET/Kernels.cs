@@ -215,6 +215,23 @@ namespace TinyAsr
             fixed (float* p = x) Swoosh(p, x.Length, 1f, 0.3132617f);
         }
 
+        /// <summary>0.25 softplus(4 v - 1) - 0.08 v - 0.0783154, in place.</summary>
+        public static void Swash(float[] x)
+        {
+            fixed (float* p = x)
+            {
+                Scale(p, 4f, x.Length);
+                Swoosh(p, x.Length, 1f, 0.3132617f);
+                Scale(p, 0.25f, x.Length);
+            }
+        }
+
+        /// <summary>v * sigmoid(v), in place.</summary>
+        public static void Silu(float[] x)
+        {
+            fixed (float* p = x) MulSigmoid(p, p, p, x.Length);
+        }
+
         /// <summary>y = a * sigmoid(b), n values.</summary>
         public static void MulSigmoid(float* y, float* a, float* b, int n)
         {
@@ -315,7 +332,12 @@ namespace TinyAsr
         /// <summary>Exact GELU through erf (Abramowitz and Stegun 7.1.26), in place.</summary>
         public static void Gelu(float[] x)
         {
-            for (int i = 0; i < x.Length; i++)
+            fixed (float* p = x) Gelu(p, x.Length);
+        }
+
+        public static void Gelu(float* x, int n)
+        {
+            for (int i = 0; i < n; i++)
             {
                 float z = x[i] * 0.707106781f, a = Math.Abs(z);
                 float t = 1f / (1f + 0.3275911f * a);
@@ -483,6 +505,19 @@ namespace TinyAsr
             float* t = (float*)&s;
             for (int l = 0; l < W; l++) r += t[l];
             for (; i < n; i++) r += (x[i] - b[i]) * (x[i] - b[i]);
+            return r;
+        }
+
+        /// <summary>Sum of x^2</summary>
+        public static float SumSq(float* x, int n)
+        {
+            var s = new Vec(0f);
+            int i = 0;
+            for (; i + W <= n; i += W) s += *(Vec*)(x + i) * *(Vec*)(x + i);
+            float r = 0f;
+            float* t = (float*)&s;
+            for (int l = 0; l < W; l++) r += t[l];
+            for (; i < n; i++) r += x[i] * x[i];
             return r;
         }
 

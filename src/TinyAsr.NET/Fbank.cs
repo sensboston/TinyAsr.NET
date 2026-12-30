@@ -44,27 +44,36 @@ namespace TinyAsr
 
         public static int NumFrames(int samples) => (samples + Shift / 2) / Shift;
 
+        /// <summary>Frames of the first n samples of a stream that no later sample can change.</summary>
+        public static int NumReady(int n) => n < Len - Len / 2 + Shift / 2 ? 0 : (n - (Len - Len / 2 + Shift / 2)) / Shift + 1;
+
+        /// <summary>The first sample that frame i reads.</summary>
+        public static int FirstSample(int i) => Math.Max(0, i * Shift + Shift / 2 - Len / 2);
+
         /// <summary>The first t frames of x, 80 values each.</summary>
-        public static float[] Compute(float[] x, int t)
+        public static float[] Compute(float[] x, int t) => Compute(x, x.Length, 0, 0, t);
+
+        /// <summary>Frames from .. from + t - 1 of a stream of which x holds n samples, the first one being its sample `offset`.</summary>
+        public static float[] Compute(float[] x, int n, int offset, int from, int t)
         {
             var o = new float[t * Bins];
             int blocks = (t + 63) / 64;
             Work.For(blocks, b =>
             {
                 float[] w = new float[Len], re = new float[Half], im = new float[Half], pow = new float[Half];
-                for (int i = b * 64; i < Math.Min(t, b * 64 + 64); i++) Frame(x, i, o, w, re, im, pow);
+                for (int i = b * 64; i < Math.Min(t, b * 64 + 64); i++) Frame(x, offset + n, offset, from + i, o, i * Bins, w, re, im, pow);
             });
             return o;
         }
 
-        static void Frame(float[] x, int i, float[] o, float[] w, float[] re, float[] im, float[] pow)
+        static void Frame(float[] x, int n, int offset, int i, float[] o, int at, float[] w, float[] re, float[] im, float[] pow)
         {
-            int n = x.Length, start = i * Shift + Shift / 2 - Len / 2;
+            int start = i * Shift + Shift / 2 - Len / 2;
             for (int j = 0; j < Len; j++)
             {
                 int s = start + j;
                 while (s < 0 || s >= n) s = s < 0 ? -s - 1 : 2 * n - 1 - s;
-                w[j] = x[s];
+                w[j] = x[s - offset];
             }
             float mean = 0f;
             for (int j = 0; j < Len; j++) mean += w[j];
@@ -100,7 +109,7 @@ namespace TinyAsr
                 float e = 0f;
                 var m = mel[b];
                 for (int k = 0; k < m.Length; k++) e += m[k] * pow[first[b] + k];
-                o[i * Bins + b] = (float)Math.Log(Math.Max(e, 1.1920929e-7f));
+                o[at + b] = (float)Math.Log(Math.Max(e, 1.1920929e-7f));
             }
         }
 

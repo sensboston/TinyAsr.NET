@@ -10,6 +10,6 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
     <ProjectReference Include="../../src/TinyAsr.NET/TinyAsr.NET.csproj" />
     <ProjectReference Include="../../src/TinyAsr.NET.Models.EnRuUk/TinyAsr.NET.Models.EnRuUk.csproj" />
-    <None Include="audio/*.wav;expected.tsv" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="audio/*.wav;expected.tsv;live.tsv;../../models/el.tzf.gz;../../models/tinylid.bin.gz;../../models/tinypar.tpar.gz" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

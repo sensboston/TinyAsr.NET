@@ -1,7 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
 
+- All the models of tinyasr: the Zapformer encoder, scripts without spaces (`Word.Joined`, `Word.Join`).
+- `LiveTranscription`: text while someone is speaking.
+- `LanguageDetector` (tinylid) and `Paragraphs` (tinypar).
+- `Recognizer.FindPhrases`: names and rare words of a text, to prefer.
 - The language can be found out: `"auto"` or a list such as `"ru,en"`; `Transcription.Language`.
 - Faster on ARM, in WebAssembly and on x86 without AVX2.
 - A demo page.

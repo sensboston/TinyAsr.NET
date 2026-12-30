@@ -161,7 +161,7 @@ namespace TinyAsr
             return t.HalfScales ? Half(BitConverter.ToUInt16(b, t.Scales + i * 2)) : BitConverter.ToSingle(b, t.Scales + i * 4);
         }
 
-        static float Half(int h)
+        public static float Half(int h)
         {
             int e = (h >> 10) & 31, m = h & 1023;
             double v = e == 0 ? m * Math.Pow(2, -24) : e == 31 ? (m == 0 ? double.PositiveInfinity : double.NaN) : (1024 + m) * Math.Pow(2, e - 25);

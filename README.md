@@ -11,8 +11,10 @@ designed and trained the models. No native libraries, no ONNX Runtime, no depend
 
 - **.NET Framework 4.8**, .NET 8 and .NET 10
 - words with punctuation, capitals and times; sentence ends found by the model
-- English, Russian and Ukrainian in one 34 MB model
-- phrases to prefer: names, terms
+- English, Russian and Ukrainian in one 34 MB model; [all the other models of tinyasr](#other-languages) work too
+- live text while someone is speaking
+- language detection, paragraphs
+- phrases to prefer: names, terms, also picked from a text
 - audio of any length, fed whole or in chunks
 
 ## Use
@@ -55,6 +57,54 @@ are sometimes confused, and a single short word may be too little to go by. Give
 
 The model can also be loaded from files, plain or gzipped: `Recognizer.Load("en-ru-uk.tzf.gz", "silero_vad.onnx.gz")`.
 
+### Live text
+
+`LiveTranscription` shows words while they are said. They may change until their sentence is over:
+
+```csharp
+var live = new LiveTranscription(recognizer, "en");
+// for every 0.1 s or less from the microphone:
+if (live.Push(chunk, 0, chunk.Length))
+{
+    for (var w = live.Read(); w != null; w = live.Read()) Final(Word.Join(w));      // will not change any more
+    Draft(Word.Join(live.Open));                                                    // may still change
+}
+// at the end: live.Finish(), then Read once more
+```
+
+The open sentence is decoded again and again, as often as the CPU allows; `lowCpu: true` does it less often. On .NET
+Framework this needs a fast CPU: set `recognizer.Threads = 4`.
+
+### Other languages
+
+The models are files of the [tinyasr repository](https://github.com/dkaraush/tinyasr/tree/main/models), 29 to 38 MB each.
+`tools/get-models.sh ja` (or `tools/get-models.ps1 ja`) downloads one and checks it; `all` downloads everything.
+
+am, ar, be, bg-sr-hr-bs-sl-mk, bn, el, en-es-it-pt, en-fa, en-km, en-ru-uk, fa, fr-de, gu-bn-pa-si-or-as, he, hi-mr-ur,
+hu-fi-et, id-ms, ja, ka-hy, kk-ky, ko, ku, lt-lv, mn, my, nl-sv-no-da-is-af, pl-cs-sk, ro-sq, ta-te-kn-ml, tg, th-lo, tk,
+tr-az, tt-ba, uz, vi, yue, zh
+
+```csharp
+var recognizer = Recognizer.Load("models/ja.tzf.gz", "models/silero_vad.onnx.gz");
+```
+
+`recognizer.Languages` lists the codes, variants such as `zh-Hant` or `uz-Cyrl` included. Chinese, Korean and Khmer come in
+characters or syllables, each with its times: `Word.Join` puts a text together.
+
+### Language detection, paragraphs, phrases from a text
+
+```csharp
+// tools/get-models.sh tinylid tinypar
+var detector = LanguageDetector.Load("models/tinylid.bin.gz", "models/silero_vad.onnx.gz");     // 78 languages, 4 MB
+var language = detector.Detect(samples, recognizer.Languages);                                  // null: no speech
+
+recognizer.Paragraphs = Paragraphs.Load("models/tinypar.tpar.gz");      // "\n\n" among the words of a long text
+
+t.SetPhrases(recognizer.FindPhrases("en", chatMessages, chatTitle));    // rare words and names
+```
+
+`"auto"` was tried on `en-ru-uk` only; with other models ask the detector.
+
 ## Same results as the original
 
 With `exact: true` the port computes in floats, as the original does with `TINYASR_INT8=0`. The two give the same words
@@ -66,6 +116,11 @@ and the same word times:
 | FLEURS, 15 Russian and 20 English recordings | 35 of 35 | 35 of 35 |
 
 (.NET Framework 4.8 and .NET 10, against tinyasr commit c2e03f2.)
+
+The other models, 269 FLEURS recordings with all 38 of them, were compared on .NET 10: every text and every word time is
+equal. So are the live text (4 models, 198 updates), the detected languages (47 recordings) and the paragraphs (2 texts).
+This says that the port does what the original does, not how well a model knows its language; the authors publish
+[their error rates](https://github.com/dkaraush/tinyasr#models).
 
 By default, like the original, .NET 8 and 10 round the input of most layers to 8 bits on CPUs with AVX2. That is almost
 twice as fast, but rounding amplifies differences in the last digit of a float, so now and then a word or a word time
@@ -94,11 +149,6 @@ that is. Every program runs in its default mode.
 
 \* .NET 8
 
-## Not ported
-
-Live partial results (`Session`), the original's spoken language identification, paragraph splitting, the Zapformer encoder used by
-some other models. Of the tinyasr models only `en-ru-uk` has been tested.
-
 ## In the browser
 
 `web` is the demo page: the library in a Web Worker, compiled ahead of time. `web/build.sh` builds it into `web/site`; it
@@ -107,7 +157,7 @@ needs `dotnet workload install wasm-tools`. One thread, about 5x faster than rea
 ## Build
 
 ```
-tools/get-models.sh        # or tools/get-models.ps1: downloads the model files and checks them
+tools/get-models.sh en-ru-uk el tinylid tinypar     # or tools/get-models.ps1; the last three are for the tests
 dotnet build -c Release
 dotnet test -c Release
 ```

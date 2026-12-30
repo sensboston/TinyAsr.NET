@@ -18,10 +18,18 @@ namespace TinyAsr
         public string Code, Own = "", Ends = "", Trim = "";
         public string FullStop = ".", OpenQuote, CloseQuote;
         public bool Latin;                  // written in Latin letters
+        public Units Units;                 // what a word is cut into
+    }
+
+    internal enum Units
+    {
+        Word,
+        Character,          // of a script written without spaces
+        KhmerSyllable
     }
 
     /// <summary>The recognizer: encoder, stateless + LSTM decoder, joiner, optional duration and end-of-turn heads.</summary>
-    internal sealed unsafe class Model
+    internal sealed unsafe partial class Model
     {
         const int MaxZeroDuration = 5;      // tokens in a row that may stay on one frame
         const int MaxSymbols = 3;           // tokens per frame without a duration head (greedy)
@@ -30,7 +38,9 @@ namespace TinyAsr
         readonly Encoder encoder;
         readonly float[][] languageVectors, languageDecoder;
         readonly float[] embedding, decConv;
-        readonly int decDim, context;
+        readonly int decDim, context, taps;     // taps: of the decoder's convolution
+        readonly SecondConv second;             // null: the decoder has one convolution
+        readonly int left;                      // frames at 50 Hz a stream looks back at
         readonly Linear joinEnc, joinDec, duration;
         readonly Linear[] joinOut, joinOutWide;
         readonly int[][] outIds;
@@ -44,20 +54,19 @@ namespace TinyAsr
         public readonly string[] Pieces;
         public readonly Language[] Languages;
         public readonly float VadOn = 0.5f, VadOff = 0.35f;
+        /// <summary>Frames at 50 Hz a stream decodes at a time.</summary>
+        public readonly int Chunk;
         public bool HasHead => headE != null;
 
         #region Loading
 
         public Model(ModelFile w)
         {
-            string arch;
-            int zap;
-            if ((w.Text.TryGetValue("arch", out arch) && arch == "zapformer") || (w.Settings.TryGetValue("arch", out zap) && zap == 1))
-                throw new NotSupportedException("this model uses the Zapformer encoder, which is not supported yet");
-
             Pieces = w.Pieces;
             context = w.Setting("context", 1, 16);
-            encoder = new Encoder(w);
+            Chunk = w.Setting("chunk", 1, 512);
+            left = w.Setting("left_context", 0, 1024);
+            encoder = Encoder.Load(w);
             int n = w.Setting("n_langs", 1, 256);
             Languages = ReadLanguages(w, n);
             languageVectors = Rows(w.Floats(w.Get("lang_embed.weight")), n, encoder.InputDim);
@@ -66,7 +75,14 @@ namespace TinyAsr
             decDim = ModelFile.Columns(emb);
             if (emb.Dims.Length < 2 || decDim == 0 || decDim % 4 != 0) throw ModelFile.BadShape("decoder.embedding");
             embedding = w.Floats(emb);
-            decConv = PackDecoderConv(w.Vec("decoder.conv.weight", decDim * 4 * context));
+            int k2;
+            if (w.Settings.TryGetValue("dec_conv2_k", out k2) && k2 > 1)
+            {
+                second = new SecondConv(w, w.Setting("dec_conv2_k", 0, context), decDim);
+                taps = context - second.K + 1;
+            }
+            else taps = context;
+            decConv = PackDecoderConv(w.Vec("decoder.conv.weight", decDim * 4 * taps));
             if (w.Has("lang_dec.weight")) languageDecoder = Rows(w.Floats(w.Get("lang_dec.weight")), n, decDim);
 
             joinEnc = w.Linear("joiner.encoder_proj", true, 0, encoder.OutputDim).Widened();
@@ -145,6 +161,11 @@ namespace TinyAsr
                         : n == 3 ? v2[k] : n == 4 ? new[] { "en", "es", "it", "pt" }[k] : null;
                     if (code == null) throw new InvalidDataException("model file: unknown language set");
                     l[k] = new Language { Code = code, Own = code == "uk" ? "ґҐ" : "" };
+                    if (code != "km") continue;
+                    l[k].FullStop = "។";
+                    l[k].OpenQuote = "“";
+                    l[k].CloseQuote = "”";
+                    l[k].Units = Units.KhmerSyllable;
                 }
                 return l;
             }
@@ -154,6 +175,11 @@ namespace TinyAsr
                 if (!w.Text.TryGetValue(p, out v) || v.Length == 0) throw new InvalidDataException("model file: a language has no code");
                 l[k] = new Language { Code = v };
                 if (w.Text.TryGetValue(p + ".full_stop", out v) && v.Length > 0) l[k].FullStop = v.Substring(0, 1);
+                int syllables;
+                if (w.Settings.TryGetValue(p + ".syllables", out syllables) && syllables != 0) l[k].Units = Units.KhmerSyllable;
+                if (w.Text.TryGetValue(p + ".units", out v))
+                    l[k].Units = v == "char" ? Units.Character : v == "khmer" ? Units.KhmerSyllable : v == "word" ? Units.Word
+                        : throw new InvalidDataException("model file: unknown units '" + v + "'");
                 if (w.Text.TryGetValue(p + ".own", out v)) l[k].Own = v;
                 if (w.Text.TryGetValue(p + ".ends", out v)) l[k].Ends = v;
                 if (w.Text.TryGetValue(p + ".trim", out v)) l[k].Trim = v;
@@ -172,8 +198,8 @@ namespace TinyAsr
             var r = new float[raw.Length];
             for (int o = 0; o < decDim; o++)
                 for (int i = 0; i < 4; i++)
-                    for (int k = 0; k < context; k++)
-                        r[(o / 4 * context + k) * 16 + i * 4 + o % 4] = raw[(o * 4 + i) * context + k];
+                    for (int k = 0; k < taps; k++)
+                        r[(o / 4 * taps + k) * 16 + i * 4 + o % 4] = raw[(o * 4 + i) * taps + k];
             return r;
         }
 
@@ -196,15 +222,16 @@ namespace TinyAsr
             bool firstForAll = !w.Settings.TryGetValue("first_block_all", out all) || all != 0;
             for (int k = 0; k < n; k++)
             {
-                var foreign = new HashSet<char>(Languages.SelectMany(l => l.Own));
-                foreign.ExceptWith(Languages[k].Own);
+                var foreign = new HashSet<int>(Languages.SelectMany(l => Words.CodePoints(l.Own)));
+                foreign.ExceptWith(Words.CodePoints(Languages[k].Own));
                 var ids = Enumerable.Range(0, firstForAll || k == 0 ? shared + size : shared);
                 if (k != 0) ids = ids.Concat(Enumerable.Range(shared + k * size, size));
-                var list = ids.Where(i => !Pieces[i].Any(foreign.Contains)).ToArray();
+                var list = (foreign.Count == 0 ? ids : ids.Where(i => !Words.CodePoints(Pieces[i]).Any(foreign.Contains))).ToArray();
                 if (list.Length == 0 || list[0] != 0) throw ModelFile.BadShape(name);
                 outIds[k] = list;
-                var own = Enumerable.Range(k == 0 && size == 0 ? 0 : shared + k * size, size == 0 ? shared : size).Select(i => Pieces[i]);
-                Languages[k].Latin = Words.InLatin(string.Concat(own));
+                // the script: of the language's own pieces or, without any, of the letters only it owns
+                var own = size > 0 ? Enumerable.Range(shared + k * size, size) : list;
+                Languages[k].Latin = Words.InLatin(size == 0 && Languages[k].Own.Length > 0 ? Languages[k].Own : string.Concat(own.Select(i => Pieces[i])));
                 if (codes) joinOut[k] = Linear.FromCodes(list.Length, jd, jd, false, false, (j, p) => w.Code(t, list[j], p), (j, c) => w.ScaleOf(t, list[j], 0));
                 else
                 {
@@ -274,16 +301,76 @@ namespace TinyAsr
             public Hypothesis Clone() => (Hypothesis)MemberwiseClone();
         }
 
-        /// <summary>The stateless part: embeddings of the last tokens through a grouped convolution and ReLU.</summary>
-        void Stateless(int[] last, float[] y, int at)
+        /// <summary>A second, gated convolution over the last K outputs of the first one.</summary>
+        sealed class SecondConv
+        {
+            public readonly int K;
+            readonly int dim;
+            readonly float[] weight, bias;
+            readonly Linear input, output;
+            readonly float gate;
+
+            public SecondConv(ModelFile w, int k, int dim)
+            {
+                K = k;
+                this.dim = dim;
+                if (dim % 2 != 0) throw ModelFile.BadShape("decoder.conv2");
+                weight = w.Vec("decoder.conv2_dw.weight", dim * k);
+                bias = w.Vec("decoder.conv2_dw.bias", dim);
+                input = w.Linear("decoder.conv2_in", true, dim, dim).Widened();
+                output = w.Linear("decoder.conv2_out", false, dim, dim / 2).Widened();
+                gate = w.Scalar("decoder.conv2_gate.g");
+            }
+
+            /// <summary>rows: n x K x dim; the result (n x dim) is the last of the K rows plus the convolution.</summary>
+            public float[] Apply(float[] rows, int n)
+            {
+                var x = new float[n * dim];
+                for (int b = 0; b < n; b++)
+                    for (int o = 0; o < dim; o++)
+                    {
+                        float a = bias[o];
+                        for (int t = 0; t < K; t++) a += weight[o * K + t] * rows[(b * K + t) * dim + o];
+                        x[b * dim + o] = a;
+                    }
+                var h = input.Apply(x, 0, n);
+                int half = dim / 2;
+                var mid = new float[n * half];
+                for (int b = 0; b < n; b++)
+                    for (int j = 0; j < half; j++)
+                    {
+                        float g = h[b * dim + half + j];
+                        mid[b * half + j] = h[b * dim + j] * (g * MathF32.Sigmoid(g));
+                    }
+                var r = output.Apply(mid, 0, n);
+                for (int b = 0; b < n; b++)
+                    for (int o = 0; o < dim; o++) r[b * dim + o] = rows[(b * K + K - 1) * dim + o] + gate * r[b * dim + o];
+                return r;
+            }
+        }
+
+        /// <summary>
+        /// The part without a state, for n texts given by their last tokens: embeddings through a grouped convolution and
+        /// ReLU, in some models also through a second convolution.
+        /// </summary>
+        float[] Stateless(IList<int[]> last, int n)
+        {
+            int rows = second == null ? 1 : second.K;
+            var y = new float[n * rows * decDim];
+            for (int b = 0; b < n; b++)
+                for (int r = 0; r < rows; r++) Convolve(last[b], r, y, (b * rows + r) * decDim);
+            return second == null ? y : second.Apply(y, n);
+        }
+
+        void Convolve(int[] last, int from, float[] y, int at)
         {
             float* acc = stackalloc float[4];
             for (int g = 0; g < decDim / 4; g++)
             {
                 acc[0] = acc[1] = acc[2] = acc[3] = 0f;
-                for (int k = 0; k < context; k++)
+                for (int k = 0; k < taps; k++)
                 {
-                    int e = last[k] * decDim + g * 4, w = (g * context + k) * 16;
+                    int e = last[from + k] * decDim + g * 4, w = (g * taps + k) * 16;
                     for (int i = 0; i < 4; i++)
                     {
                         float x = embedding[e + i];
@@ -342,8 +429,7 @@ namespace TinyAsr
 
         void Project(Decoding[] decs, int n, int lang)
         {
-            var y = new float[n * decDim];
-            for (int b = 0; b < n; b++) Stateless(decs[b].Last, y, b * decDim);
+            var y = Stateless(decs.Take(n).Select(d => d.Last).ToArray(), n);
             if (lstmIn != null)
             {
                 int hn = lstmRec.K;
@@ -415,20 +501,30 @@ namespace TinyAsr
 
         List<Token> Greedy(float[] enc, int te, int lang)
         {
+            int skip = 0, run = 0;
+            return Greedy(enc, te, lang, new[] { Start(lang) }, 0, ref skip, ref run);
+        }
+
+        /// <summary>
+        /// Goes on from dec. frame0: number of the first frame; skip: frames to pass over, on return those of the next
+        /// chunk; run: tokens written on one frame so far.
+        /// </summary>
+        List<Token> Greedy(float[] enc, int te, int lang, Decoding[] dec, int frame0, ref int skip, ref int run)
+        {
             var toks = new List<Token>();
             var ep = joinEnc.Apply(enc, 0, te);
             var output = Output(lang);
             var ids = outIds[lang];
             var h = new float[joinEnc.N];
-            var dec = new[] { Start(lang) };
-            for (int i = 0, run = 0; i < te;)
+            int i = skip;
+            while (i < te)
             {
                 JointRow(ep, i, dec[0].Out, h, 0);
                 var logit = output.Apply(h, 0, 1);
                 int best = ArgMax(logit, 0), id = ids[best], step;
                 if (id != 0)
                 {
-                    toks.Add(new Token { Id = id, Frame = i, LogP = logit[best] - MathF32.LogSumExp(logit, 0, logit.Length, logit[best]) });
+                    toks.Add(new Token { Id = id, Frame = frame0 + i, LogP = logit[best] - MathF32.LogSumExp(logit, 0, logit.Length, logit[best]) });
                     Advance(dec, new[] { id }, 1, lang);
                 }
                 if (duration == null) step = id == 0 ? 1 : 0;
@@ -441,6 +537,7 @@ namespace TinyAsr
                 }
                 i += step;
             }
+            skip = i - te;
             return toks;
         }
 
@@ -609,8 +706,7 @@ namespace TinyAsr
                 int j = ids.Count - context + k;
                 last[k] = j < 0 ? 0 : ids[j];
             }
-            var y = new float[decDim];
-            Stateless(last, y, 0);
+            var y = Stateless(new[] { last }, 1);
             if (lstmIn != null)
             {
                 float[] h = new float[lstmRec.K], c = new float[lstmRec.K];
@@ -636,6 +732,12 @@ namespace TinyAsr
             var o = headOut0.Apply(x, 0, 1);
             MathF32.Gelu(o);
             return MathF32.Sigmoid(headOut2.Apply(o, 0, 1)[0]);
+        }
+
+        /// <summary>Names and rare words of texts with weights; see PhraseFinder.</summary>
+        public List<string> FindPhrases(int lang, IEnumerable<KeyValuePair<string, float>> texts, int most)
+        {
+            return PhraseFinder.Find(Pieces, outIds[lang], texts, most);
         }
 
         public PhraseGraph BuildPhrases(int lang, IEnumerable<string> phrases, float score) => PhraseGraph.Build(Pieces, outIds[lang], phrases, score);

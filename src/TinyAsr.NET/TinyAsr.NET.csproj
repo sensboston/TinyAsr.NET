@@ -5,7 +5,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <IsPackable>true</IsPackable>
-    <Description>Offline speech recognition in pure C#: a port of tinyasr. No native libraries and no dependencies, .NET Framework 4.8 included. Words with punctuation, capitals and times. Needs a model, for instance TinyAsr.NET.Models.EnRuUk.</Description>
+    <Description>Offline speech recognition in pure C#: a port of tinyasr. No native libraries and no dependencies, .NET Framework 4.8 included. Words with punctuation, capitals and times, live text, language detection. Reads all the tinyasr models (75 languages). Needs a model, for instance TinyAsr.NET.Models.EnRuUk.</Description>
   </PropertyGroup>
   <PropertyGroup Condition="'$(TargetFramework)' != 'net48'">
     <IsAotCompatible>true</IsAotCompatible>

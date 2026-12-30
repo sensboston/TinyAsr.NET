@@ -33,6 +33,8 @@ namespace TinyAsr
         bool speaking, finished, sentenceEnded = true;
         int start, context, asked;                          // next piece: first frame, frames of left context
         double lastEnd;
+        readonly Paragraphs.Running paragraphs;             // null: no breaks
+        readonly List<List<Word>> ahead = new List<List<Word>>();
         readonly Dictionary<int, PhraseGraph> phrases = new Dictionary<int, PhraseGraph>();     // by language
 
         /// <summary>Starts a recognition.</summary>
@@ -49,6 +51,7 @@ namespace TinyAsr
             languages = r.FindLanguages(language);
             lang = languages[0];
             this.beam = Math.Max(1, beam);
+            if (r.Paragraphs != null) paragraphs = new Paragraphs.Running(r.Paragraphs);
         }
 
         /// <summary>Code of the language of the last words read.</summary>
@@ -100,7 +103,7 @@ namespace TinyAsr
         {
             int saved = Work.Threads;
             Work.Threads = r.Threads;
-            try { return Next(); }
+            try { return paragraphs == null ? Next() : NextWithBreaks(); }
             finally { Work.Threads = saved; }
         }
 
@@ -159,30 +162,11 @@ namespace TinyAsr
         }
 
         /// <summary>
-        /// Frames a..b as the model should hear them: silence before the first speech cut to 1 s, pauses over 1.6 s to
-        /// 0.8 + 0.8 s. map: the frame each kept one came from.
+        /// Frames a..b as the model should hear them. map: the frame each kept one came from.
         /// </summary>
         float[] Compress(int a, int b, int tail, out List<int> map)
         {
-            map = new List<int>();
-            bool lead = true;
-            for (int i = a; i < b;)
-            {
-                if (Voiced(i))
-                {
-                    lead = false;
-                    map.Add(i++);
-                    continue;
-                }
-                int j = i;
-                while (j < b && !Voiced(j)) j++;
-                for (int k = i; k < j; k++)
-                {
-                    bool keep = lead && j < b ? j - k <= 25 : lead ? j - k <= 25 || k - i < 20 : j - i <= 40 || k - i < 20 || j - k <= 20;
-                    if (keep) map.Add(k);
-                }
-                i = j;
-            }
+            map = Words.Audible(a, b, Voiced);
             var x = new float[map.Count * Fr + tail];
             for (int i = 0; i < map.Count; i++) Array.Copy(audio, (map[i] - first) * Fr, x, i * Fr, Fr);
             return x;
@@ -251,6 +235,25 @@ namespace TinyAsr
         }
 
         #endregion
+
+        /// <summary>
+        /// The next words with paragraph breaks. The model looks at up to 4 pieces ahead; the start of a text needs none, so it
+        /// comes out at once.
+        /// </summary>
+        List<Word> NextWithBreaks()
+        {
+            while (ahead.Count == 0 || (ahead.Count < 5 && paragraphs.LooksAhead(ahead[0])))
+            {
+                var p = Next();
+                if (p != null) ahead.Add(p);
+                else if (finished) break;
+                else return null;
+            }
+            if (ahead.Count == 0) return null;
+            var piece = ahead[0];
+            ahead.RemoveAt(0);
+            return paragraphs.Add(piece, Paragraphs.Texts(ahead.SelectMany(p => p)), Language);
+        }
 
         List<Word> Next()
         {
@@ -344,14 +347,8 @@ namespace TinyAsr
                     nextContext = Second;
                     if (j < 0)
                     {
-                        j = ws.Count - 2;
-                        double longest = 0;
-                        for (int i = 0; i + 1 < ws.Count; i++)
-                            if (ws[i + 1].First - ws[i].Last > longest)
-                            {
-                                longest = ws[i + 1].First - ws[i].Last;
-                                j = i;
-                            }
+                        j = Words.LongestPause(ws);
+                        if (j < 0) j = ws.Count - 2;
                         nextContext = 4 * Second;
                     }
                     next = (int)((ws[j].Last + ws[j + 1].First) / 2 / 0.04 + 0.5);

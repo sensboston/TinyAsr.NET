@@ -33,7 +33,7 @@ static class Program
             var ws = t.ReadAll().ToArray();
             total += sw.Elapsed.TotalMilliseconds;
             audio += pcm.Length / 16.0;
-            Console.Write(c[0] + "\t" + c[2] + "\t" + sw.ElapsedMilliseconds + "\t" + string.Join(" ", ws.Select(w => w.Text + "|" + F(w.Start) + "|" + F(w.End))) + "\n");
+            Console.Write(c[0] + "\t" + c[2] + "\t" + sw.ElapsedMilliseconds + "\t" + string.Join(" ", ws.Select(w => (w.Joined ? "~" : "") + w.Text + "|" + F(w.Start) + "|" + F(w.End))) + "\n");
         }
         Console.Error.WriteLine("load " + load + " ms, " + total.ToString("F0") + " ms for " + (audio / 1000).ToString("F1") + " s of audio, "
             + (audio / total).ToString("F1") + "x, peak " + Process.GetCurrentProcess().PeakWorkingSet64 / 1048576 + " MB, GC " + GC.CollectionCount(0) + "/" + GC.CollectionCount(2));

@@ -19,7 +19,7 @@ namespace TinyAsr.Tests
         #region Audio
 
         /// <summary>Parts joined by "+": a file, a file cut to some seconds (name:5) or silence (_2.5).</summary>
-        static float[] Audio(string recipe)
+        internal static float[] Audio(string recipe)
         {
             var all = new List<float>();
             foreach (string part in recipe.Split('+'))

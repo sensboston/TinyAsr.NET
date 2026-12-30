@@ -3,14 +3,16 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Text;
 
 namespace TinyAsr
 {
     /// <summary>A recognized word with its punctuation and times in seconds from the start of the audio.</summary>
     public sealed class Word
     {
-        internal Word(string text, float start, float end)
+        internal Word(string text, float start, float end, bool joined = false)
         {
+            Joined = joined;
             Text = text;
             Start = start;
             End = end;
@@ -22,6 +24,22 @@ namespace TinyAsr
         public float Start { get; }
         /// <summary>End, seconds.</summary>
         public float End { get; }
+        /// <summary>
+        /// Written without a space before it. In scripts without spaces a word is a character or a syllable; see <see cref="Join"/>.
+        /// </summary>
+        public bool Joined { get; }
+
+        /// <summary>The words as a text.</summary>
+        public static string Join(IEnumerable<Word> words)
+        {
+            var s = new StringBuilder();
+            foreach (var w in words)
+            {
+                if (s.Length > 0 && !w.Joined) s.Append(' ');
+                s.Append(w.Text);
+            }
+            return s.ToString();
+        }
 
         /// <inheritdoc/>
         public override string ToString() => Text;
@@ -63,7 +81,7 @@ namespace TinyAsr
             return new Recognizer(File.ReadAllBytes(modelPath), File.ReadAllBytes(vadPath), exact);
         }
 
-        static byte[] Unpack(byte[] b)
+        internal static byte[] Unpack(byte[] b)
         {
             if (b.Length < 2 || b[0] != 0x1f || b[1] != 0x8b) return b;
             using (var z = new GZipStream(new MemoryStream(b), CompressionMode.Decompress))
@@ -90,7 +108,7 @@ namespace TinyAsr
             return (codes ?? "").Split(',').Select(FindLanguage).Distinct().ToArray();
         }
 
-        int FindLanguage(string code)
+        internal int FindLanguage(string code)
         {
             string c = (code ?? "").Trim().Replace('_', '-');
             var all = Languages;
@@ -99,6 +117,25 @@ namespace TinyAsr
             for (int i = 0; i < all.Count; i++)
                 if (string.Equals(all[i].Split('-', '_')[0], c, StringComparison.OrdinalIgnoreCase)) return i;
             throw new ArgumentException("the model recognizes one of: " + string.Join(", ", all) + "; got '" + code + "'", nameof(code));
+        }
+
+        /// <summary>
+        /// Splits long texts into paragraphs, which then show up among the words of a <see cref="Transcription"/> as line
+        /// breaks; null (the default): no paragraphs. Set it before the recognizer is used.
+        /// </summary>
+        public Paragraphs Paragraphs { get; set; }
+
+        /// <summary>
+        /// Names and rare words of a text the speech may be about (a chat, a document), to pass to SetPhrases: those the
+        /// model has to spell from pieces.
+        /// </summary>
+        /// <param name="language">The language of the recognition.</param>
+        /// <param name="text">The text.</param>
+        /// <param name="title">Names that count for more, such as the title of the chat; may be null.</param>
+        /// <param name="most">How many phrases at most.</param>
+        public IReadOnlyList<string> FindPhrases(string language, string text, string title = null, int most = PhraseGraph.MaxPhrases)
+        {
+            return Model.FindPhrases(FindLanguage(language), new[] { new KeyValuePair<string, float>(title ?? "", 2f), new KeyValuePair<string, float>(text ?? "", 1f) }, most);
         }
 
         /// <summary>The text of a finished recording.</summary>
@@ -112,7 +149,7 @@ namespace TinyAsr
             if (phrases != null) t.SetPhrases(phrases);
             t.Push(audio, 0, audio.Length);
             t.Finish();
-            return string.Join(" ", t.ReadAll().Select(w => w.Text));
+            return Word.Join(t.ReadAll());
         }
     }
 }

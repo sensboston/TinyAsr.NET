@@ -31,5 +31,5 @@ jobs:
             10.0.x
       - name: Models
         shell: bash
-        run: bash tools/get-models.sh
+        run: bash tools/get-models.sh en-ru-uk el tinylid tinypar
       - run: dotnet test tests/TinyAsr.NET.Tests -c Release -f ${{ matrix.tfm }} --logger "console;verbosity=normal"

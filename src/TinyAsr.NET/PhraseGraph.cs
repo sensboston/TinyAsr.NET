@@ -18,7 +18,8 @@ namespace TinyAsr
             public bool End;
         }
 
-        const int MaxPhrases = 64, MaxTokens = 12;
+        public const int MaxPhrases = 64;
+        const int MaxTokens = 12;
         readonly List<Node> nodes = new List<Node> { new Node() };
 
         /// <summary>null if no phrase can be written with at least two of the allowed vocabulary ids.</summary>
@@ -101,7 +102,7 @@ namespace TinyAsr
         public float Unfinished(int state) => nodes[state].Pending;
 
         /// <summary>The fewest pieces that spell the phrase; among equals the most frequent ones (lowest ids).</summary>
-        static List<int> Encode(string[] pieces, int[] allowed, string phrase)
+        public static List<int> Encode(string[] pieces, int[] allowed, string phrase)
         {
             var all = new List<int>();
             foreach (string word in phrase.Split((char[])null, StringSplitOptions.RemoveEmptyEntries))
