@@ -20,9 +20,9 @@ namespace TinyAsr.Web
         static Recognizer recognizer;
         static Transcription transcription;
         static string language;
-        static string[] phrases;
         static readonly List<float> open = new List<float>();   // audio after the last finished words, for the preview
         static double openFrom;                                 // its start, seconds
+        static string openLanguage;                             // its language once there is enough of it to tell
 
         static void Main() { }
 
@@ -37,11 +37,12 @@ namespace TinyAsr.Web
         internal static void Start(string code, int beam, string terms)
         {
             language = code;
-            phrases = terms.Split(new[] { ',', '\n', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Take(64).ToArray();
+            var phrases = terms.Split(new[] { ',', '\n', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Take(64).ToArray();
             transcription = new Transcription(recognizer, code, beam);
             if (phrases.Length > 0) transcription.SetPhrases(phrases);
             open.Clear();
             openFrom = 0;
+            openLanguage = null;
         }
 
         [JSExport]
@@ -65,7 +66,11 @@ namespace TinyAsr.Web
             foreach (var w in words)
                 s.Append(w.Start.ToString("F2", CultureInfo.InvariantCulture)).Append('\t')
                  .Append(w.End.ToString("F2", CultureInfo.InvariantCulture)).Append('\t').Append(w.Text).Append('\n');
-            if (words.Count > 0) DropOpen(words[words.Count - 1].End + 0.08);
+            if (words.Count > 0)
+            {
+                DropOpen(words[words.Count - 1].End + 0.08);
+                openLanguage = null;
+            }
             return s.ToString();
         }
 
@@ -74,7 +79,11 @@ namespace TinyAsr.Web
         internal static string Preview()
         {
             if (open.Count < Rate / 2) return "";
-            string text = recognizer.Transcribe(open.ToArray(), language, 1);
+            var t = new Transcription(recognizer, openLanguage ?? language, 1);
+            t.Push(open.ToArray(), 0, open.Count);
+            t.Finish();
+            string text = string.Join(" ", t.ReadAll().Select(w => w.Text));
+            if (text.Length > 0 && open.Count > 4 * Rate) openLanguage = t.Language;
             // silence, or speech too short to tell: the last seconds are kept
             if (text.Length == 0) DropOpen(openFrom + (double)open.Count / Rate - 4);
             return text;

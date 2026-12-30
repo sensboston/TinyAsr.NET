@@ -83,6 +83,7 @@ footer p { margin: 0; }
 @media (max-width: 600px) {
   .options { grid-template-columns: minmax(0, 1fr); }
   .stage { gap: 14px; }
+  fieldset label span { padding-inline: 8px; }
   .text { font-size: 20px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

@@ -69,6 +69,9 @@ namespace TinyAsr
         /// <summary>The word's audio stopped at t, before the model would have written it: it counts as written then.</summary>
         public static void HeardUntil(Draft w, double t) => w.LastSpoken = Math.Max(w.LastSpoken, t + Lag - 0.04);
 
+        /// <summary>Whether at least half of the letters are Latin; true when there are none.</summary>
+        public static bool InLatin(string s) => s.Count(c => char.IsLetter(c) && c < 0x250) * 2 >= s.Count(char.IsLetter);
+
         public static bool EndsSentence(string w, Language lang)
         {
             if (w.Length > 0 && (w[w.Length - 1] == '"' || w[w.Length - 1] == '»')) w = w.Substring(0, w.Length - 1);

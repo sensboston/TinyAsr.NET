@@ -45,7 +45,12 @@ t.Finish();
 foreach (Word w in t.ReadAll()) Console.WriteLine($"{w.Start:F2} {w.Text}");
 ```
 
-The language is given by the caller. `beam: 1` selects greedy search: faster, slightly less accurate.
+The language is one of the model's, several to choose from (`"en,ru"`) or `"auto"`, any of them. The choice is made for
+each piece of speech between pauses, so the speaker may switch; `Transcription.Language` tells the last one. It takes
+about twice the time. English is told from Russian and Ukrainian reliably; Russian and Ukrainian are sometimes confused,
+and a single short word may be too little to go by. Give the language when it is known.
+
+`beam: 1` selects greedy search: faster, slightly less accurate.
 `Recognizer.Threads` limits the threads of one recognition.
 
 The model can also be loaded from files, plain or gzipped: `Recognizer.Load("en-ru-uk.tzf.gz", "silero_vad.onnx.gz")`.
@@ -84,14 +89,14 @@ that is. Every program runs in its default mode.
 | --- | --- | --- | --- | --- |
 | Intel N150 (AVX2, AVX-VNNI) | 1 | 3.98 (19x) | 4.31 (18x) | 10.69 (7x) |
 | | 4 | 2.16 (35x) | 2.82 (27x) | 5.91 (13x) |
-| Core i7-3770 (2012, no AVX2) | 1 | 4.73 (16x) | 11.18 (7x) * | 10.55 (7x) |
-| | 4 | 2.06 (37x) | 5.88 (13x) * | 5.00 (15x) |
+| Core i7-3770 (2012, no AVX2) | 1 | 4.73 (16x) | 9.66 (8x) * | 10.55 (7x) |
+| | 4 | 2.06 (37x) | 4.58 (17x) * | 5.00 (15x) |
 
 \* .NET 8
 
 ## Not ported
 
-Live partial results (`Session`), spoken language identification, paragraph splitting, the Zapformer encoder used by
+Live partial results (`Session`), the original's spoken language identification, paragraph splitting, the Zapformer encoder used by
 some other models. Of the tinyasr models only `en-ru-uk` has been tested.
 
 ## In the browser

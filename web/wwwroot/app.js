@@ -14,11 +14,10 @@ const store = {
 
 // ---- options
 
-const known = ['en', 'ru', 'uk'];
-const guess = (navigator.languages ?? []).map(l => l.split('-')[0]).find(l => known.includes(l)) ?? 'en';
+const known = ['auto', 'en', 'ru', 'uk'];
 const language = () => document.querySelector('[name=language]:checked').value;
 const setLanguage = l => { document.querySelector(`[name=language][value=${l}]`).checked = true; };
-setLanguage(known.includes(store.get('language')) ? store.get('language') : guess);
+setLanguage(known.includes(store.get('language')) ? store.get('language') : 'auto');
 $('languages').onchange = () => store.set('language', language());
 $('phrases').value = store.get('phrases') ?? '';
 $('phrases').onchange = () => store.set('phrases', $('phrases').value);
@@ -186,6 +185,28 @@ $('stop').onclick = () => {
   controls();
 };
 
+// while recording: starts over; otherwise removes the text and the audio
+$('clear').onclick = () => {
+  if (mic) {
+    begin(true);
+    draw();
+    return;
+  }
+  stopPlaying();
+  session++;
+  working = false;
+  chunks = [];
+  levels = [];
+  words = [];
+  length = 0;
+  paragraph = null;
+  $('text').replaceChildren();
+  $('result').hidden = true;
+  problem();
+  draw();
+  controls();
+};
+
 const time = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 worker.onmessage = ({ data: m }) => {
@@ -302,7 +323,7 @@ $('file').onchange = () => {
 };
 document.querySelectorAll('[data-sample]').forEach(b => {
   b.onclick = async () => {
-    setLanguage(b.dataset.sample);
+    if (language() !== 'auto') setLanguage(b.dataset.sample);
     try {
       const r = await fetch(`samples/${b.dataset.sample}.wav`);
       if (!r.ok) throw new Error(`HTTP ${r.status}`);

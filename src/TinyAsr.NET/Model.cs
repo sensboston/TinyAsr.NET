@@ -17,6 +17,7 @@ namespace TinyAsr
     {
         public string Code, Own = "", Ends = "", Trim = "";
         public string FullStop = ".", OpenQuote, CloseQuote;
+        public bool Latin;                  // written in Latin letters
     }
 
     /// <summary>The recognizer: encoder, stateless + LSTM decoder, joiner, optional duration and end-of-turn heads.</summary>
@@ -202,6 +203,8 @@ namespace TinyAsr
                 var list = ids.Where(i => !Pieces[i].Any(foreign.Contains)).ToArray();
                 if (list.Length == 0 || list[0] != 0) throw ModelFile.BadShape(name);
                 outIds[k] = list;
+                var own = Enumerable.Range(k == 0 && size == 0 ? 0 : shared + k * size, size == 0 ? shared : size).Select(i => Pieces[i]);
+                Languages[k].Latin = Words.InLatin(string.Concat(own));
                 if (codes) joinOut[k] = Linear.FromCodes(list.Length, jd, jd, false, false, (j, p) => w.Code(t, list[j], p), (j, c) => w.ScaleOf(t, list[j], 0));
                 else
                 {

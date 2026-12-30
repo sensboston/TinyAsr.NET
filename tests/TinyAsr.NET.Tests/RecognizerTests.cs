@@ -61,6 +61,33 @@ namespace TinyAsr.Tests
                 if (line.Length > 0) yield return line.Split('\t').Cast<object>().ToArray();
         }
 
+        [Theory]
+        [InlineData("ru1", "auto", "ru")]
+        [InlineData("en5", "auto", "en")]
+        [InlineData("en5", "en,ru", "en")]
+        [InlineData("en0", "ru, en", "en")]
+        [InlineData("ru2", "en,ru", "ru")]
+        [InlineData("ru2", "ru,uk", "ru")]
+        public void FindsTheLanguage(string audio, string among, string language)
+        {
+            var t = new Transcription(shared.Value, among);
+            var x = Audio(audio);
+            t.Push(x, 0, x.Length);
+            t.Finish();
+            string text = string.Join(" ", t.ReadAll().Select(w => w.Text));
+            Assert.Equal(language, t.Language);
+            Assert.Equal(shared.Value.Transcribe(x, language), text);
+        }
+
+        [Fact]
+        public void FindsTheLanguageOfEachPiece()
+        {
+            string text = shared.Value.Transcribe(Audio("ru2+_4+en4+_4+ru3"), "auto");
+            Assert.Contains("взгляды Аристотеля", text);
+            Assert.Contains("think about them as dinosaurs", text);
+            Assert.EndsWith("за церемонией.", text);
+        }
+
         /// <summary>expected.tsv holds the output of the original library running its float kernels (TINYASR_INT8=0).</summary>
         [Theory]
         [MemberData(nameof(Expected))]

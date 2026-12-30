@@ -19,8 +19,11 @@ namespace TinyAsr
 
         readonly Recognizer r;
         readonly Model m;
-        readonly Language language;
-        readonly int lang, beam;
+        readonly int[] languages;                           // to choose from
+        readonly int beam;
+        int lang;                                           // the one of the current piece
+        string[] terms;
+        float termScore;
         readonly Vad.State vad = new Vad.State();
         readonly List<bool> voiced = new List<bool>();      // per frame from `first` on
 
@@ -30,24 +33,44 @@ namespace TinyAsr
         bool speaking, finished, sentenceEnded = true;
         int start, context, asked;                          // next piece: first frame, frames of left context
         double lastEnd;
-        PhraseGraph phrases;
+        readonly Dictionary<int, PhraseGraph> phrases = new Dictionary<int, PhraseGraph>();     // by language
 
-        /// <summary>Starts a recognition in one of the recognizer's languages.</summary>
+        /// <summary>Starts a recognition.</summary>
+        /// <param name="recognizer">The loaded model.</param>
+        /// <param name="language">
+        /// One of the recognizer's languages, several to choose from ("en,ru") or "auto" for all. A choice is made for each
+        /// piece of speech from pause to pause and takes about twice the time; one or two short words may be too little for it.
+        /// </param>
+        /// <param name="beam">Beam width; 1 is greedy search.</param>
         public Transcription(Recognizer recognizer, string language, int beam = Recognizer.DefaultBeam)
         {
             r = recognizer ?? throw new ArgumentNullException(nameof(recognizer));
             m = r.Model;
-            lang = r.FindLanguage(language);
-            this.language = m.Languages[lang];
+            languages = r.FindLanguages(language);
+            lang = languages[0];
             this.beam = Math.Max(1, beam);
         }
+
+        /// <summary>Code of the language of the last words read.</summary>
+        public string Language => m.Languages[lang].Code;
 
         /// <summary>Names and terms the beam search should prefer; null or none: no preference.</summary>
         /// <param name="list">Up to 64 phrases.</param>
         /// <param name="score">Bonus per token of a phrase (log-probability).</param>
         public void SetPhrases(IEnumerable<string> list, float score = 1.3f)
         {
-            phrases = list == null ? null : m.BuildPhrases(lang, list, score);
+            terms = list == null ? null : list.ToArray();
+            termScore = score;
+            phrases.Clear();
+            if (terms != null) phrases[lang] = m.BuildPhrases(lang, terms, score);
+        }
+
+        PhraseGraph Phrases()
+        {
+            PhraseGraph p;
+            if (terms == null) return null;
+            if (!phrases.TryGetValue(lang, out p)) phrases[lang] = p = m.BuildPhrases(lang, terms, termScore);
+            return p;
         }
 
         /// <summary>Adds 16 kHz mono samples in -1..1.</summary>
@@ -179,6 +202,49 @@ namespace TinyAsr
             return enc == null ? null : m.EndOfTurn(enc, te, lang);
         }
 
+        /// <summary>
+        /// Finds the language of a piece, sets it and gives the encoder output in it. English read as Russian comes out in
+        /// Latin letters or not at all, while Russian read as English makes English words: so the languages of other
+        /// scripts are tried first, and those that write their own letters compete by the confidence of the model.
+        /// </summary>
+        float[] Detect(float[] x, out int te)
+        {
+            float[] best = null;
+            float top = 0f;
+            int found = -1;
+            te = 0;
+            foreach (bool latin in new[] { false, true })
+            {
+                var group = languages.Where(l => m.Languages[l].Latin == latin).ToArray();
+                bool other = languages.Length > group.Length;
+                if (found >= 0 || group.Length == 0) continue;
+                foreach (int l in group)
+                {
+                    int t;
+                    var enc = m.Encode(x, l, out t);
+                    if (enc == null) continue;
+                    if (latin && group.Length == 1)
+                    {
+                        lang = l;
+                        te = t;
+                        return enc;
+                    }
+                    var tokens = m.Search(enc, t, l, 1, null);
+                    string text = string.Concat(tokens.Select(k => m.Pieces[k.Id]));
+                    // the first one that does not write its own letters speaks for the whole script
+                    if (!latin && other && (!text.Any(char.IsLetter) || Words.InLatin(text))) break;
+                    float score = tokens.Sum(k => k.LogP + 0.6f);
+                    if (found >= 0 && score <= top) continue;
+                    found = l;
+                    top = score;
+                    best = enc;
+                    te = t;
+                }
+            }
+            if (found >= 0) lang = found;
+            return best;
+        }
+
         #endregion
 
         List<Word> Next()
@@ -234,8 +300,14 @@ namespace TinyAsr
                 bool cut = !end && b >= cap && (b < n || !finished);        // more speech may follow
                 bool last = !end && finished && b >= n;                     // the audio ends inside the sentence
 
-                if (enc == null) enc = m.Encode(Compress(Math.Max(first, start - context), b, Tail, out map), lang, out te);
-                var tokens = enc == null ? new List<Token>() : m.Search(enc, te, lang, beam, phrases);
+                if (languages.Length > 1 && context == 0)
+                {
+                    enc = Detect(Compress(start, b, Tail, out map), out te);
+                    heardTo = -1;
+                }
+                else if (enc == null) enc = m.Encode(Compress(Math.Max(first, start - context), b, Tail, out map), lang, out te);
+                var tokens = enc == null ? new List<Token>() : m.Search(enc, te, lang, beam, Phrases());
+                var language = m.Languages[lang];
                 for (int i = 0; i < tokens.Count; i++)
                 {
                     var k = tokens[i];
