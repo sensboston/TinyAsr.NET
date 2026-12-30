@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TinyAsr.NET: speech recognition in your browser</title>
+  <meta name="description" content="Offline speech recognition in pure C#, running in this page. English, Russian and Ukrainian.">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="./"><img src="icon.svg" alt="" width="28" height="28">TinyAsr.NET</a>
+    <nav>
+      <a href="https://github.com/sensboston/TinyAsr.NET">GitHub</a>
+      <a href="https://www.nuget.org/packages/TinyAsr.NET">NuGet</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="intro">
+      <h1>Say something.</h1>
+      <p>Speech recognition in pure C#, running inside this page. What you say never leaves your computer.</p>
+    </section>
+
+    <section class="panel" aria-label="Recognition">
+      <div class="stage">
+        <button id="record" class="record" disabled aria-label="Start recording"><span></span></button>
+        <canvas id="wave" aria-hidden="true"></canvas>
+        <output id="clock">0:00</output>
+      </div>
+      <div id="loading" class="loading"><div><i id="bar"></i></div><span id="status" role="status">Loading…</span></div>
+
+      <div class="options">
+        <fieldset id="languages">
+          <legend>Language</legend>
+          <label><input type="radio" name="language" value="en"><span>English</span></label>
+          <label><input type="radio" name="language" value="ru"><span>Русский</span></label>
+          <label><input type="radio" name="language" value="uk"><span>Українська</span></label>
+        </fieldset>
+        <label class="field">Microphone
+          <select id="device"><option value="">Default</option></select>
+        </label>
+        <label class="field wide">Names and terms to prefer
+          <input id="phrases" type="text" placeholder="NuGet, GitHub, Kubernetes" autocomplete="off" spellcheck="false">
+        </label>
+      </div>
+      <div class="sources">
+        <button id="open">Open an audio file</button>
+        <button data-sample="en">English sample</button>
+        <button data-sample="ru">Русский пример</button>
+        <span>or drop a file anywhere</span>
+        <input id="file" type="file" accept="audio/*,video/*" hidden>
+      </div>
+    </section>
+
+    <p id="problem" class="problem" role="alert" hidden></p>
+
+    <section class="result" id="result" hidden>
+      <div class="bar"><span id="stats"></span><button id="stop" hidden>Stop</button><button id="play">Play</button><button id="copy">Copy text</button></div>
+      <div id="text" class="text" aria-live="polite"></div>
+      <p class="hint">Click a word to hear it.</p>
+    </section>
+  </main>
+
+  <footer>
+    <p>A port of <a href="https://github.com/dkaraush/tinyasr">tinyasr</a> by dkaraush, who designed and trained the model.
+      Pauses are found by <a href="https://github.com/snakers4/silero-vad">Silero VAD</a>. Samples:
+      <a href="https://huggingface.co/datasets/google/fleurs">FLEURS</a>, CC BY 4.0.</p>
+  </footer>
+  <div id="drop" class="drop" hidden>Drop the recording here</div>
+</body>
+</html>

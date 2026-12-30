@@ -4,3 +4,4 @@ obj/
 *.user
 models/
 _private/
+web/site/

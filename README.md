@@ -7,6 +7,8 @@
 Offline speech recognition in pure C#: a port of [tinyasr](https://github.com/dkaraush/tinyasr) by dkaraush, who
 designed and trained the models. No native libraries, no ONNX Runtime, no dependencies at all.
 
+**[Try it in the browser](https://sensboston.github.io/TinyAsr.NET/)**: the same C# compiled to WebAssembly, nothing is sent anywhere.
+
 - **.NET Framework 4.8**, .NET 8 and .NET 10
 - words with punctuation, capitals and times; sentence ends found by the model
 - English, Russian and Ukrainian in one 34 MB model
@@ -91,6 +93,11 @@ that is. Every program runs in its default mode.
 
 Live partial results (`Session`), spoken language identification, paragraph splitting, the Zapformer encoder used by
 some other models. Of the tinyasr models only `en-ru-uk` has been tested.
+
+## In the browser
+
+`web` is the demo page: the library in a Web Worker, compiled ahead of time. `web/build.sh` builds it into `web/site`; it
+needs `dotnet workload install wasm-tools`. One thread, about 5x faster than real time on a Core i7-6700HQ.
 
 ## Build
 

@@ -3,13 +3,17 @@ using System.Numerics;
 using System.Runtime.CompilerServices;
 #if NET8_0_OR_GREATER
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.Wasm;
 using System.Runtime.Intrinsics.X86;
 using Vec = System.Numerics.Vector<float>;
+using Four = System.Runtime.Intrinsics.Vector128<float>;
 #elif TINYASR_VECTOR_T
 using Vec = System.Numerics.Vector<float>;
+using Four = System.Numerics.Vector4;
 #else
 // Vector<T> is a separate package on .NET Framework; Vector4 is built in and the JIT maps it to SSE
 using Vec = System.Numerics.Vector4;
+using Four = System.Numerics.Vector4;
 #endif
 
 namespace TinyAsr
@@ -77,6 +81,12 @@ namespace TinyAsr
                     var sum = Vector256<float>.Zero;
                     for (; i + 8 <= n; i += 8) sum = Avx.Add(sum, Exp8(Avx.Subtract(Avx.LoadVector256(x + i), Vector256.Create(m))));
                     s = Vector256.Sum(sum);
+                }
+                else
+                {
+                    var sum = Vector128<float>.Zero;
+                    for (; i + 4 <= n; i += 4) sum += Exp4(Vector128.Load(x + i) - Vector128.Create(m));
+                    s = Vector128.Sum(sum);
                 }
 #else
                 float* t = stackalloc float[Block];
@@ -177,6 +187,13 @@ namespace TinyAsr
                     Avx.Store(x + i, y);
                 }
             }
+            for (; i + 4 <= n; i += 4)
+            {
+                var v = Vector128.Load(x + i);
+                var u = v - Vector128.Create(shift);
+                var y = Max4(u, Vector128<float>.Zero) + Ln4(Vector128.Create(1f) + Exp4(-Vector128.Abs(u)));
+                (y - Vector128.Create(0.08f) * v - Vector128.Create(c)).Store(x + i);
+            }
 #else
             for (int b; (b = Math.Min(Block, (n - i) & ~3)) > 0; i += b) SwooshBlock(x + i, b, shift, c);
 #endif
@@ -212,6 +229,7 @@ namespace TinyAsr
                     Avx.Store(y + i, Avx.Divide(Avx.LoadVector256(a + i), Avx.Add(one, e)));
                 }
             }
+            for (; i + 4 <= n; i += 4) (Vector128.Load(a + i) / (Vector128.Create(1f) + Exp4(-Vector128.Load(b + i)))).Store(y + i);
 #else
             float* t = stackalloc float[Block];
             for (int l; (l = Math.Min(Block, (n - i) & ~3)) > 0; i += l)
@@ -227,13 +245,21 @@ namespace TinyAsr
         /// <summary>y = a * tanh(b), n values.</summary>
         public static void MulTanh(float* y, float* a, float* b, int n)
         {
-            for (int i = 0; i < n; i++) y[i] = a[i] * Tanh(b[i]);
+            int i = 0;
+#if NET8_0_OR_GREATER
+            for (; i + 4 <= n; i += 4) (Vector128.Load(a + i) * Tanh4(Vector128.Load(b + i))).Store(y + i);
+#endif
+            for (; i < n; i++) y[i] = a[i] * Tanh(b[i]);
         }
 
         /// <summary>y = tanh(a + b), n values.</summary>
         public static void TanhSum(float* y, float* a, float* b, int n)
         {
-            for (int i = 0; i < n; i++) y[i] = Tanh(a[i] + b[i]);
+            int i = 0;
+#if NET8_0_OR_GREATER
+            for (; i + 4 <= n; i += 4) Tanh4(Vector128.Load(a + i) + Vector128.Load(b + i)).Store(y + i);
+#endif
+            for (; i < n; i++) y[i] = Tanh(a[i] + b[i]);
         }
 
         public static void Softmax(float* x, int n)
@@ -253,6 +279,17 @@ namespace TinyAsr
                     sum = Avx.Add(sum, e);
                 }
                 s = Vector256.Sum(sum);
+            }
+            else
+            {
+                var sum = Vector128<float>.Zero;
+                for (; i + 4 <= n; i += 4)
+                {
+                    var e = Exp4(Vector128.Load(x + i) - Vector128.Create(m));
+                    e.Store(x + i);
+                    sum += e;
+                }
+                s = Vector128.Sum(sum);
             }
 #else
             var total = Vector4.Zero;
@@ -288,6 +325,61 @@ namespace TinyAsr
         }
 
 #if NET8_0_OR_GREATER
+        // four at a time in portable vectors: ARM, WebAssembly, x86 without AVX2
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector128<float> Max4(Vector128<float> a, Vector128<float> b)
+        {
+            return PackedSimd.IsSupported ? PackedSimd.PseudoMax(a, b) : Vector128.Max(a, b);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector128<float> Min4(Vector128<float> a, Vector128<float> b)
+        {
+            return PackedSimd.IsSupported ? PackedSimd.PseudoMin(a, b) : Vector128.Min(a, b);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector128<float> Exp4(Vector128<float> x)
+        {
+            var t = Min4(Max4(x * Vector128.Create(1.44269504f), Vector128.Create(-126f)), Vector128.Create(126f));
+            var i = Vector128.Floor(t);
+            var f = t - i;
+            var p = f * Vector128.Create(0.001333355f) + Vector128.Create(0.009618129f);
+            p = p * f + Vector128.Create(0.05550411f);
+            p = p * f + Vector128.Create(0.2402265f);
+            p = p * f + Vector128.Create(0.6931472f);
+            p = p * f + Vector128.Create(1f);
+            // i + 127 + 1.5 * 2^23 has i + 127 in its lowest bits (the conversion to integers is slow in WebAssembly)
+            return Vector128.ShiftLeft((i + Vector128.Create(12583039f)).AsInt32(), 23).AsSingle() * p;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector128<float> Ln4(Vector128<float> x)
+        {
+            var one = Vector128.Create(1f);
+            var b = x.AsInt32();
+            var e = Vector128.ShiftRightArithmetic(b - Vector128.Create(0x3f3504f3), 23);
+            var m = (b - Vector128.ShiftLeft(e, 23)).AsSingle();
+            var s = (m - one) / (m + one);
+            var z = s * s;
+            var p = z * Vector128.Create(0.1818182f) + Vector128.Create(0.2222222f);
+            p = p * z + Vector128.Create(0.2857143f);
+            p = p * z + Vector128.Create(0.4f);
+            p = p * z + Vector128.Create(0.6666667f);
+            p = p * z + Vector128.Create(2f);
+            // the small integer e as a float, by the same trick
+            var ef = (e + Vector128.Create(0x4b400000)).AsSingle() - Vector128.Create(12582912f);
+            return ef * Vector128.Create(0.693147181f) + s * p;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector128<float> Tanh4(Vector128<float> x)
+        {
+            var one = Vector128.Create(1f);
+            return one - Vector128.Create(2f) / (Exp4(x + x) + one);
+        }
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static Vector256<float> Exp8(Vector256<float> x)
         {
@@ -614,13 +706,13 @@ namespace TinyAsr
                             b += group * 16;
                         }
                         o = start;
-                        Vector4 s0 = *(Vector4*)s, s1 = *(Vector4*)(s + 4), s2 = *(Vector4*)(s + 8), s3 = *(Vector4*)(s + 12);
+                        Four s0 = *(Four*)s, s1 = *(Four*)(s + 4), s2 = *(Four*)(s + 8), s3 = *(Four*)(s + 12);
                         for (int p = 0; p < group; p++, o += NR)
                         {
-                            *(Vector4*)o = *(Vector4*)o * s0;
-                            *(Vector4*)(o + 4) = *(Vector4*)(o + 4) * s1;
-                            *(Vector4*)(o + 8) = *(Vector4*)(o + 8) * s2;
-                            *(Vector4*)(o + 12) = *(Vector4*)(o + 12) * s3;
+                            *(Four*)o = *(Four*)o * s0;
+                            *(Four*)(o + 4) = *(Four*)(o + 4) * s1;
+                            *(Four*)(o + 8) = *(Four*)(o + 8) * s2;
+                            *(Four*)(o + 12) = *(Four*)(o + 12) * s3;
                         }
                     }
             }
@@ -661,6 +753,13 @@ namespace TinyAsr
         }
 
         [ThreadStatic] static float[] scratch, tail;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+#if NET8_0_OR_GREATER
+        static Four Splat(float x) => Vector128.Create(x);
+#else
+        static Four Splat(float x) => new Four(x);
+#endif
 
         void Multiply(float* a, int m, float* o, int p0, int p1)
         {
@@ -784,52 +883,52 @@ namespace TinyAsr
         [MethodImpl(MethodImplOptions.NoInlining)]
         static void Kernel2x4(float* a, int k, float* w, float* init, float* o, int stride)
         {
-            Vector4 a0 = *(Vector4*)init, a1 = *(Vector4*)(init + 4), a2 = *(Vector4*)(init + 8), a3 = *(Vector4*)(init + 12);
-            Vector4 b0 = a0, b1 = a1, b2 = a2, b3 = a3;
+            Four a0 = *(Four*)init, a1 = *(Four*)(init + 4), a2 = *(Four*)(init + 8), a3 = *(Four*)(init + 12);
+            Four b0 = a0, b1 = a1, b2 = a2, b3 = a3;
             float* a2nd = a + k;
             for (int p = 0; p < k; p++, w += NR)
             {
-                Vector4 x = new Vector4(a[p]), y = new Vector4(a2nd[p]);
-                Vector4 v = *(Vector4*)w;
+                Four x = Splat(a[p]), y = Splat(a2nd[p]);
+                Four v = *(Four*)w;
                 a0 += v * x;
                 b0 += v * y;
-                v = *(Vector4*)(w + 4);
+                v = *(Four*)(w + 4);
                 a1 += v * x;
                 b1 += v * y;
-                v = *(Vector4*)(w + 8);
+                v = *(Four*)(w + 8);
                 a2 += v * x;
                 b2 += v * y;
-                v = *(Vector4*)(w + 12);
+                v = *(Four*)(w + 12);
                 a3 += v * x;
                 b3 += v * y;
             }
-            *(Vector4*)o = a0;
-            *(Vector4*)(o + 4) = a1;
-            *(Vector4*)(o + 8) = a2;
-            *(Vector4*)(o + 12) = a3;
+            *(Four*)o = a0;
+            *(Four*)(o + 4) = a1;
+            *(Four*)(o + 8) = a2;
+            *(Four*)(o + 12) = a3;
             o += stride;
-            *(Vector4*)o = b0;
-            *(Vector4*)(o + 4) = b1;
-            *(Vector4*)(o + 8) = b2;
-            *(Vector4*)(o + 12) = b3;
+            *(Four*)o = b0;
+            *(Four*)(o + 4) = b1;
+            *(Four*)(o + 8) = b2;
+            *(Four*)(o + 12) = b3;
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         static void Kernel1x4(float* a, int k, float* w, float* init, float* o)
         {
-            Vector4 a0 = *(Vector4*)init, a1 = *(Vector4*)(init + 4), a2 = *(Vector4*)(init + 8), a3 = *(Vector4*)(init + 12);
+            Four a0 = *(Four*)init, a1 = *(Four*)(init + 4), a2 = *(Four*)(init + 8), a3 = *(Four*)(init + 12);
             for (int p = 0; p < k; p++, w += NR)
             {
-                var x = new Vector4(a[p]);
-                a0 += *(Vector4*)w * x;
-                a1 += *(Vector4*)(w + 4) * x;
-                a2 += *(Vector4*)(w + 8) * x;
-                a3 += *(Vector4*)(w + 12) * x;
+                var x = Splat(a[p]);
+                a0 += *(Four*)w * x;
+                a1 += *(Four*)(w + 4) * x;
+                a2 += *(Four*)(w + 8) * x;
+                a3 += *(Four*)(w + 12) * x;
             }
-            *(Vector4*)o = a0;
-            *(Vector4*)(o + 4) = a1;
-            *(Vector4*)(o + 8) = a2;
-            *(Vector4*)(o + 12) = a3;
+            *(Four*)o = a0;
+            *(Four*)(o + 4) = a1;
+            *(Four*)(o + 8) = a2;
+            *(Four*)(o + 12) = a3;
         }
 
 #if NET8_0_OR_GREATER

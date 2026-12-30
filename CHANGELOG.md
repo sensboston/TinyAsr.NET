@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Faster on ARM, in WebAssembly and on x86 without AVX2.
+- A demo page.
+
 ## 1.0.1
 
 - Package icons. The code is the same.
