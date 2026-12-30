@@ -83,11 +83,11 @@ namespace TinyAsr
         /// <summary>Codes of the languages the model recognizes.</summary>
         public IReadOnlyList<string> Languages => Model.Languages.Select(l => l.Code).ToArray();
 
-        /// <summary>One language, a list to choose from ("en,ru") or "auto": all of them.</summary>
+        /// <summary>One language, a list to choose from ("ru,en") or "auto": all of them.</summary>
         internal int[] FindLanguages(string codes)
         {
             if (string.Equals((codes ?? "").Trim(), AnyLanguage, StringComparison.OrdinalIgnoreCase)) return Enumerable.Range(0, Model.Languages.Length).ToArray();
-            return (codes ?? "").Split(',').Select(FindLanguage).Distinct().OrderBy(k => k).ToArray();
+            return (codes ?? "").Split(',').Select(FindLanguage).Distinct().ToArray();
         }
 
         int FindLanguage(string code)
@@ -103,7 +103,7 @@ namespace TinyAsr
 
         /// <summary>The text of a finished recording.</summary>
         /// <param name="audio">16 kHz mono samples in -1..1.</param>
-        /// <param name="language">One of <see cref="Languages"/>, several to choose from ("en,ru") or "auto".</param>
+        /// <param name="language">One of <see cref="Languages"/>, several to choose from, the likelier first ("ru,en"), or "auto".</param>
         /// <param name="beam">Beam width; 1 is greedy search.</param>
         /// <param name="phrases">Names and terms to prefer (used by beam search only).</param>
         public string Transcribe(float[] audio, string language, int beam = DefaultBeam, IEnumerable<string> phrases = null)

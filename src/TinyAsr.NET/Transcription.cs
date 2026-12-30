@@ -38,7 +38,7 @@ namespace TinyAsr
         /// <summary>Starts a recognition.</summary>
         /// <param name="recognizer">The loaded model.</param>
         /// <param name="language">
-        /// One of the recognizer's languages, several to choose from ("en,ru") or "auto" for all. A choice is made for each
+        /// One of the recognizer's languages, several to choose from, the likelier first ("ru,en"), or "auto" for all. A choice is made for each
         /// piece of speech from pause to pause and takes about twice the time; one or two short words may be too little for it.
         /// </param>
         /// <param name="beam">Beam width; 1 is greedy search.</param>
@@ -207,8 +207,12 @@ namespace TinyAsr
         /// Latin letters or not at all, while Russian read as English makes English words: so the languages of other
         /// scripts are tried first, and those that write their own letters compete by the confidence of the model.
         /// </summary>
-        float[] Detect(float[] x, out int te)
+        /// <param name="x">The piece.</param>
+        /// <param name="ready">Its encoder output in the current language, if computed already.</param>
+        /// <param name="te">Frames of the encoder output: of ready, then of the result.</param>
+        float[] Detect(float[] x, float[] ready, ref int te)
         {
+            int readyLanguage = lang, readyFrames = te;
             float[] best = null;
             float top = 0f;
             int found = -1;
@@ -220,8 +224,8 @@ namespace TinyAsr
                 if (found >= 0 || group.Length == 0) continue;
                 foreach (int l in group)
                 {
-                    int t;
-                    var enc = m.Encode(x, l, out t);
+                    int t = readyFrames;
+                    var enc = ready != null && l == readyLanguage ? ready : m.Encode(x, l, out t);
                     if (enc == null) continue;
                     if (latin && group.Length == 1)
                     {
@@ -230,6 +234,7 @@ namespace TinyAsr
                         return enc;
                     }
                     var tokens = m.Search(enc, t, l, 1, null);
+                    if (tokens.Count == 0 && beam > 1) tokens = m.Search(enc, t, l, beam, null);     // a short word may need it
                     string text = string.Concat(tokens.Select(k => m.Pieces[k.Id]));
                     // the first one that does not write its own letters speaks for the whole script
                     if (!latin && other && (!text.Any(char.IsLetter) || Words.InLatin(text))) break;
@@ -267,7 +272,7 @@ namespace TinyAsr
                 int cap = speech + Cap, b = speech, quiet = 0, te = 0;
                 HearTo(cap + Ask + Second);
                 bool turnEnded = false;
-                float[] enc = null;             // what the end-of-turn head has read, decoded again below
+                float[] piece = null, enc = null;   // what the end-of-turn head has read, decoded again below
                 List<int> map = null;
                 double heardTo = -1;
                 while (b < n && b < cap && quiet < LongPause)
@@ -281,8 +286,8 @@ namespace TinyAsr
                     float? p;
                     if (context == 0)
                     {
-                        var x = Compress(start, b, 0, out map);
-                        enc = m.Encode(x, lang, out te);
+                        piece = Compress(start, b, 0, out map);
+                        enc = m.Encode(piece, lang, out te);
                         p = enc == null ? null : m.EndOfTurn(enc, te, lang);
                     }
                     else p = EndOfTurn(Slice(Math.Max(start, b - 30 * Second), b, 0));
@@ -302,8 +307,8 @@ namespace TinyAsr
 
                 if (languages.Length > 1 && context == 0)
                 {
-                    enc = Detect(Compress(start, b, Tail, out map), out te);
-                    heardTo = -1;
+                    if (enc == null) piece = Compress(start, b, Tail, out map);
+                    enc = Detect(piece, enc, ref te);
                 }
                 else if (enc == null) enc = m.Encode(Compress(Math.Max(first, start - context), b, Tail, out map), lang, out te);
                 var tokens = enc == null ? new List<Token>() : m.Search(enc, te, lang, beam, Phrases());

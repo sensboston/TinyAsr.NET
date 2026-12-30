@@ -45,10 +45,10 @@ t.Finish();
 foreach (Word w in t.ReadAll()) Console.WriteLine($"{w.Start:F2} {w.Text}");
 ```
 
-The language is one of the model's, several to choose from (`"en,ru"`) or `"auto"`, any of them. The choice is made for
-each piece of speech between pauses, so the speaker may switch; `Transcription.Language` tells the last one. It takes
-about twice the time. English is told from Russian and Ukrainian reliably; Russian and Ukrainian are sometimes confused,
-and a single short word may be too little to go by. Give the language when it is known.
+The language is one of the model's, several to choose from, the likelier first (`"ru,en"`), or `"auto"`, any of them.
+The choice is made for each piece of speech between pauses, so the speaker may switch; `Transcription.Language` tells
+the last one. It takes up to twice the time. English is told from Russian and Ukrainian reliably; Russian and Ukrainian
+are sometimes confused, and a single short word may be too little to go by. Give the language when it is known.
 
 `beam: 1` selects greedy search: faster, slightly less accurate.
 `Recognizer.Threads` limits the threads of one recognition.

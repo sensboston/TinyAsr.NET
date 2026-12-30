@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- The language can be found out: `"auto"` or a list such as `"en,ru"`; `Transcription.Language`.
+- The language can be found out: `"auto"` or a list such as `"ru,en"`; `Transcription.Language`.
 - Faster on ARM, in WebAssembly and on x86 without AVX2.
 - A demo page.
 
