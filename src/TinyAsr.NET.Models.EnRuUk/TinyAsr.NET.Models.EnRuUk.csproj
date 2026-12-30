@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <RootNamespace>TinyAsr.Models</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IsPackable>true</IsPackable>
+    <PackageReadmeFile>PACKAGE.md</PackageReadmeFile>
+    <Description>English, Russian and Ukrainian model for TinyAsr.NET (34 MB), with the Silero voice activity detector. Data only.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="$(ModelsDir)en-ru-uk.tzf.gz" LogicalName="en-ru-uk.tzf.gz" />
+    <EmbeddedResource Include="$(ModelsDir)silero_vad.onnx.gz" LogicalName="silero_vad.onnx.gz" />
+    <None Include="PACKAGE.md;../../THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="" />
+  </ItemGroup>
+  <Target Name="CheckModels" BeforeTargets="PrepareResources">
+    <Error Condition="!Exists('$(ModelsDir)en-ru-uk.tzf.gz') Or !Exists('$(ModelsDir)silero_vad.onnx.gz')" Text="The model files are missing: run tools/get-models.sh or tools/get-models.ps1 first." />
+  </Target>
+</Project>

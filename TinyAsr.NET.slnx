@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/TinyAsr.NET.Models.EnRuUk/TinyAsr.NET.Models.EnRuUk.csproj" />
+    <Project Path="src/TinyAsr.NET/TinyAsr.NET.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/TinyAsr.NET.Tests/TinyAsr.NET.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/AsrCheck/AsrCheck.csproj" />
+  </Folder>
+</Solution>

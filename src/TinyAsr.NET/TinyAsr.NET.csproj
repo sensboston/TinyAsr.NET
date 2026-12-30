@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net48;net8.0;net10.0</TargetFrameworks>
+    <RootNamespace>TinyAsr</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IsPackable>true</IsPackable>
+    <Description>Offline speech recognition in pure C#: a port of tinyasr. No native libraries and no dependencies, .NET Framework 4.8 included. Words with punctuation, capitals and times. Needs a model, for instance TinyAsr.NET.Models.EnRuUk.</Description>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' != 'net48'">
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
+    <Reference Include="System.Numerics" />
+  </ItemGroup>
+  <!-- -p:VectorT=true: 8 floats at a time on .NET Framework, at the price of System.Numerics.Vectors.dll -->
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net48' And '$(VectorT)' == 'true'">
+    <DefineConstants>$(DefineConstants);TINYASR_VECTOR_T</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48' And '$(VectorT)' == 'true'">
+    <PackageReference Include="System.Numerics.Vectors" Version="4.5.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="TinyAsr.NET.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="../../README.md;../../THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="" />
+  </ItemGroup>
+</Project>
