@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f8f8a"/>
+      <stop offset="1" stop-color="#0d3b4c"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="44" fill="url(#bg)"/>
+  <!-- a voice becomes a line of text -->
+  <g fill="#ffffff">
+    <rect x="34" y="82" width="16" height="36" rx="8"/><rect x="62" y="58" width="16" height="84" rx="8"/><rect x="90" y="34" width="16" height="132" rx="8"/><rect x="118" y="66" width="16" height="68" rx="8"/><rect x="146" y="48" width="16" height="104" rx="8"/><rect x="174" y="78" width="16" height="44" rx="8"/>
+  </g>
+  <g fill="#7fe3d4">
+    <rect x="34" y="192" width="62" height="18" rx="9"/><rect x="108" y="192" width="30" height="18" rx="9"/>
+  </g>
+  <path d="M212 24 C214.500 42 219 46 236 48 C219 50 214.500 54 212 72 C209.500 54 205 50 188 48 C205 46 209.500 42 212 24 Z" fill="#fbbf24"/>
+  <!-- model badge: layers -->
+  <g transform="translate(146 142)" stroke="#0d3b4c" stroke-width="6" stroke-linejoin="round">
+    <path d="M48 44 L94 66 L48 88 L2 66 Z" fill="#f59e0b"/>
+    <path d="M48 24 L94 46 L48 68 L2 46 Z" fill="#fbbf24"/>
+    <path d="M48 4 L94 26 L48 48 L2 26 Z" fill="#fde68a"/>
+  </g>
+</svg>

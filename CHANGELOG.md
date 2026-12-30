@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+
+- Package icons. The code is the same.
+
 ## 1.0.0
 
 First release: tinyasr (commit c2e03f2) in C# for .NET Framework 4.8, .NET 8 and .NET 10.

@@ -6,11 +6,12 @@
     <Deterministic>true</Deterministic>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <IsPackable>false</IsPackable>
-    <VersionPrefix>1.0.0</VersionPrefix>
+    <VersionPrefix>1.0.1</VersionPrefix>
     <Authors>SeNS</Authors>
     <Copyright>Copyright (c) 2026 SeNS</Copyright>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon>icon.png</PackageIcon>
     <PackageProjectUrl>https://github.com/sensboston/TinyAsr.NET</PackageProjectUrl>
     <RepositoryUrl>https://github.com/sensboston/TinyAsr.NET</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
