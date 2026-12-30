@@ -26,6 +26,8 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      # the runner also has newer SDKs, for which the workload has another name
+      - run: dotnet new globaljson --sdk-version 10.0.100 --roll-forward latestFeature
       - run: dotnet workload install wasm-tools
       - run: bash tools/get-models.sh
       - run: bash web/build.sh
