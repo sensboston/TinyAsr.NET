@@ -16,6 +16,8 @@ namespace TinyAsr
         internal sealed class State
         {
             public float[] Hidden = new float[H], Cell = new float[H], Context = new float[Ctx];
+
+            public State Copy() => new State { Hidden = (float[])Hidden.Clone(), Cell = (float[])Cell.Clone(), Context = (float[])Context.Clone() };
         }
 
         static readonly int[] strides = { 1, 2, 2, 1 };

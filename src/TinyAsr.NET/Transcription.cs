@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 
 namespace TinyAsr
 {
@@ -24,8 +25,8 @@ namespace TinyAsr
         int lang;                                           // the one of the current piece
         string[] terms;
         float termScore;
-        readonly Vad.State vad = new Vad.State();
-        readonly List<bool> voiced = new List<bool>();      // per frame from `first` on
+        Vad.State vad = new Vad.State();
+        List<bool> voiced = new List<bool>();      // per frame from `first` on
 
         float[] audio = new float[SamplesAtStart];          // from frame `first` on
         const int SamplesAtStart = 16000 * 10;
@@ -35,7 +36,7 @@ namespace TinyAsr
         double lastEnd;
         readonly Paragraphs.Running paragraphs;             // null: no breaks
         readonly List<List<Word>> ahead = new List<List<Word>>();
-        readonly Dictionary<int, PhraseGraph> phrases = new Dictionary<int, PhraseGraph>();     // by language
+        Dictionary<int, PhraseGraph> phrases = new Dictionary<int, PhraseGraph>();     // by language
 
         /// <summary>Starts a recognition.</summary>
         /// <param name="recognizer">The loaded model.</param>
@@ -54,8 +55,29 @@ namespace TinyAsr
             if (r.Paragraphs != null) paragraphs = new Paragraphs.Running(r.Paragraphs);
         }
 
+        /// <summary>
+        /// A copy that goes on from here on its own: finish it to see the text as if the audio ended now, and keep feeding
+        /// this one. Not available with paragraphs.
+        /// </summary>
+        public Transcription Copy()
+        {
+            if (paragraphs != null) throw new NotSupportedException("a transcription with paragraphs cannot be copied");
+            var t = (Transcription)MemberwiseClone();
+            t.vad = vad.Copy();
+            t.voiced = new List<bool>(voiced);
+            t.audio = (float[])audio.Clone();
+            t.phrases = new Dictionary<int, PhraseGraph>(phrases);
+            return t;
+        }
+
         /// <summary>Code of the language of the last words read.</summary>
         public string Language => m.Languages[lang].Code;
+
+        /// <summary>
+        /// Makes <see cref="Read"/> stop soon with an <see cref="OperationCanceledException"/>. The transcription is of no
+        /// use after that.
+        /// </summary>
+        public CancellationToken Cancellation { get; set; }
 
         /// <summary>Names and terms the beam search should prefer; null or none: no preference.</summary>
         /// <param name="list">Up to 64 phrases.</param>
@@ -102,9 +124,15 @@ namespace TinyAsr
         public IReadOnlyList<Word> Read()
         {
             int saved = Work.Threads;
+            var savedCancellation = Work.Cancellation;
             Work.Threads = r.Threads;
+            Work.Cancellation = Cancellation;
             try { return paragraphs == null ? Next() : NextWithBreaks(); }
-            finally { Work.Threads = saved; }
+            finally
+            {
+                Work.Threads = saved;
+                Work.Cancellation = savedCancellation;
+            }
         }
 
         /// <summary>All the words that can be decoded now.</summary>

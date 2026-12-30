@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `Transcription.Copy`: the text as if the audio ended now, while the original goes on.
+- `Transcription.Cancellation`: stops a recognition.
+
 ## 1.1.0
 
 - All the models of tinyasr: the Zapformer encoder, scripts without spaces (`Word.Joined`, `Word.Join`).

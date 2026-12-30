@@ -371,7 +371,11 @@ namespace TinyAsr
                 int np = left + 2 * t - 1;
                 var pe = new float[np * posDim];
                 for (int i = 0; i < np; i++) RelativePosition(i - (left + t - 1), posDim, pe, i * posDim);
-                for (int l = 0; l < layers.Length; l++) layers[l].Forward(x, t, pe, state?[l], left, empty);
+                for (int l = 0; l < layers.Length; l++)
+                {
+                    Work.Cancellation.ThrowIfCancellationRequested();
+                    layers[l].Forward(x, t, pe, state?[l], left, empty);
+                }
             }
         }
 

@@ -61,6 +61,44 @@ namespace TinyAsr.Tests
                 if (line.Length > 0) yield return line.Split('\t').Cast<object>().ToArray();
         }
 
+        [Fact]
+        public void CanBeCancelled()
+        {
+            var x = Audio("ru2");
+            var t = new Transcription(exact.Value, "ru") { Cancellation = new System.Threading.CancellationToken(true) };
+            t.Push(x, 0, x.Length);
+            t.Finish();
+            Assert.Throws<OperationCanceledException>(() => t.ReadAll().Count());
+            Assert.NotEmpty(Run(exact.Value, "ru2", "ru", "1", ""));     // the next one is not affected
+        }
+
+        /// <summary>A copy finished early changes nothing in the transcription it was made from.</summary>
+        [Fact]
+        public void CopyGoesOnByItself()
+        {
+            var x = Audio("ru2+_1+ru3");
+            Transcription t = new Transcription(exact.Value, "ru"), plain = new Transcription(exact.Value, "ru");
+            List<Word> words = new List<Word>(), expected = new List<Word>();
+            for (int at = 0; at < x.Length; at += 32000)
+            {
+                t.Push(x, at, Math.Min(32000, x.Length - at));
+                words.AddRange(t.ReadAll());
+                plain.Push(x, at, Math.Min(32000, x.Length - at));
+                expected.AddRange(plain.ReadAll());
+                var c = t.Copy();
+                c.Finish();
+                c.ReadAll().Count();
+            }
+            var last = t.Copy();
+            last.Finish();
+            string early = Show(last.ReadAll());
+            t.Finish();
+            var rest = t.ReadAll().ToList();
+            Assert.Equal(Show(rest), early);
+            plain.Finish();
+            Assert.Equal(Show(expected.Concat(plain.ReadAll())), Show(words.Concat(rest)));
+        }
+
         [Theory]
         [InlineData("ru1", "auto", "ru")]
         [InlineData("en5", "auto", "en")]

@@ -47,6 +47,9 @@ namespace TinyAsr
             set { threads = value; }
         }
 
+        /// <summary>Stops the recognition running on this thread (set around each call, looked at between the layers).</summary>
+        [ThreadStatic] public static CancellationToken Cancellation;
+
         /// <summary>body(0) .. body(n - 1), in any order; serial inside another For and while the helpers are taken.</summary>
         public static void For(int n, Action<int> body)
         {

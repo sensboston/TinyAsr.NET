@@ -382,7 +382,11 @@ namespace TinyAsr
             for (int i = 0; i < t; i++) MathF32.Add(x, i * d, language, 0, d);
             for (int i = t; i < full; i++) Buffer.BlockCopy(x, (t - 1) * d * 4, x, i * d * 4, d * 4);
 
-            foreach (var s in stacks) s.Forward(x, full, chunk, chunk > 0 ? left / chunk : 0);
+            foreach (var s in stacks)
+            {
+                Work.Cancellation.ThrowIfCancellationRequested();
+                s.Forward(x, full, chunk, chunk > 0 ? left / chunk : 0);
+            }
 
             te = (t + outDown - 1) / outDown;
             Array.Resize(ref x, te * OutputDim);
